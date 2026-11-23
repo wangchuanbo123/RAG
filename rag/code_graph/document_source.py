@@ -17,7 +17,7 @@ from rag.code_graph.parser import LANGUAGE_BY_SUFFIX, CodeParser
 from rag.code_graph.schemas import ParsedFile
 from rag.indexing.code_segments import iter_code_segments
 
-_DOCUMENT_PARSER_VERSION = "doc-code-v2"
+_DOCUMENT_PARSER_VERSION = "doc-code-v3"
 
 # 语言名 → 能被 LANGUAGE_BY_SUFFIX 识别的标准文件后缀。
 _LANGUAGE_SUFFIX = {}
@@ -72,6 +72,7 @@ def extract_document_code(
             )
             parsed = parser.parse(virtual, text)
             parsed.path = virtual
+            parsed.source_text = text
             parsed.parser_backend = (
                 f"document:{parsed.parser_backend}"
             )
@@ -98,7 +99,7 @@ def manifest_for_document_chunks(
     manifest: list[tuple[str, str]] = []
     source_by_path: dict[str, bytes] = {}
     for parsed in parsed_files:
-        source_text = _reconstruct_source(parsed)
+        source_text = parsed.source_text if parsed.source_text is not None else _reconstruct_source(parsed)
         data = source_text.encode("utf-8")
         digest = hashlib.sha256(data).hexdigest()
         manifest.append((parsed.path, digest))

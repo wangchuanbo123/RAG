@@ -33,3 +33,6 @@ class ParsedFile(BaseModel):
     symbols: list[ParsedSymbol] = Field(default_factory=list)
     relations: list[ParsedRelation] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    # Kept only while building an immutable source object. Symbol excerpts are
+    # deliberately short and cannot reconstruct a complete document code block.
+    source_text: str | None = Field(default=None, exclude=True)

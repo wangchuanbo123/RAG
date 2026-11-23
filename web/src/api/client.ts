@@ -360,6 +360,12 @@ export function getChunkDetail(knowledgeBaseId: string, chunkId: string, context
   return request(`/knowledge-bases/${knowledgeBaseId}/chunks/${chunkId}?context=${context}`)
 }
 
+export function getSourcePreview(knowledgeBaseId: string, source: import('../types').SourceItem, startLine = source.start_line || 1): Promise<import('../types').SourcePreview> {
+  const params = new URLSearchParams({ path: source.source_path || '', input_hash: source.input_hash || '', start_line: String(startLine), max_lines: '100' })
+  if (source.revision) params.set('revision', source.revision)
+  return request(`/knowledge-bases/${knowledgeBaseId}/source-preview?${params}`)
+}
+
 export interface UploadProgress { loaded: number; total: number }
 
 /** 带进度回调的批量上传（fetch 不支持上传进度，用 XHR）。 */

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
 
 class DocumentReindexRequest(BaseModel):
@@ -49,6 +49,23 @@ class DocumentOut(BaseModel):
     indexed_at: datetime | None = None
     processing: DocumentProcessing | None = None
     tag_ids: list[str] = Field(default_factory=list)
+    source_search_ready: bool = False
+    retrieval_status: str = "preparing"
+
+    @model_validator(mode="after")
+    def describe_retrieval_readiness(self):
+        pointer = (self.metadata_json or {}).get("source_preview") or {}
+        current = isinstance(pointer, dict) and pointer.get("status") == "ready" and (
+            pointer.get("registered_hash", pointer.get("input_hash")) == self.file_hash
+            and pointer.get("current_version_no") == self.current_version_no
+        )
+        eligible = self.status not in {"deleted", "pending_delete", "archived"}
+        self.source_search_ready = bool(eligible and current)
+        self.retrieval_status = (
+            "unavailable" if not eligible else "indexed" if self.status == "ready"
+            else "keyword_ready" if self.source_search_ready else "preparing"
+        )
+        return self
 
     model_config = {"from_attributes": True}
 

@@ -83,6 +83,7 @@ class RouteDecisionOut(BaseModel):
     retrieval_diagnostics: list[dict] = Field(default_factory=list)
     evidence_status: Literal['sufficient', 'insufficient', 'unavailable'] | None = None
     citation_validation: dict = Field(default_factory=dict)
+    code_plan: dict = Field(default_factory=dict)
 
 
 class AskResponse(BaseModel):

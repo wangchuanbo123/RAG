@@ -1,6 +1,7 @@
 """Lifecycle of a dedicated codecode process; never uses personal agent config."""
 
 import json
+import copy
 import logging
 import os
 import secrets
@@ -147,6 +148,10 @@ def runtime_config() -> dict:
     }
     if anthropic:
         provider["headers"] = {"Authorization": "Bearer {env:RAG_AGENT_API_KEY}"}
+    elif remote and cfg.ANSWER_LLM_EXTRA_BODY:
+        # Native provider body overlays reach every model/tool-call turn without
+        # replacing the session's messages, tools or streaming lifecycle.
+        provider["body"] = copy.deepcopy(cfg.ANSWER_LLM_EXTRA_BODY)
     settings = default_settings()
     max_steps = settings.max_steps
     # A managed server has a private provider registry. Populate only explicit

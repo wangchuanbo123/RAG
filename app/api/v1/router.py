@@ -20,6 +20,7 @@ from app.api.v1 import (
     agent_runs,
     agent_tools,
     operations,
+    source_previews,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -40,3 +41,4 @@ api_router.include_router(code_graph.router)
 api_router.include_router(graph_governance.router)
 api_router.include_router(graph_filters.router)
 api_router.include_router(operations.router)
+api_router.include_router(source_previews.router)

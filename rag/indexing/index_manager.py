@@ -14,7 +14,7 @@ import hashlib
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -55,16 +55,20 @@ class PreparedDocument:
     vector_documents: list[Document]
     chunk_records: list[Any]
     parse_summary: dict = field(default_factory=dict)
+    current_version_no: int | None = None
+    registered_file_hash: str | None = None
+    source_content_hash: str = ""
+    source_index_hash: str = ""
 
 
 def _corpus_fingerprint(doc_dir: Path, include_path=None) -> str:
     files = sorted([p for p in doc_dir.rglob("*") if is_supported_document(p)])
     hasher = hashlib.sha256()
     for f in files:
-        h = file_hash(f)
         rel = f.relative_to(doc_dir).as_posix()
         if include_path is not None and not include_path(rel):
             continue
+        h = file_hash(f)
         hasher.update(f"{rel}:{h}".encode())
     return hasher.hexdigest()[:16]
 
@@ -155,8 +159,14 @@ class IndexManager:
             return False
         prefix = object_prefix_for_knowledge_base(self.knowledge_base_id)
         if prefix:
-            return source_path.startswith(f"{prefix}/")
-        return not source_path.startswith("knowledge-bases/")
+            if not source_path.startswith(f"{prefix}/"):
+                return False
+            relative = source_path[len(prefix) + 1:]
+            # These objects are derived from registered originals. Treating
+            # their .txt files as uploads would recursively ingest previews.
+            return relative.split("/", 1)[0] not in {"source-previews", "code", "code_uploads"}
+        return (not source_path.startswith("knowledge-bases/")
+                and source_path.split("/", 1)[0] not in {"source-previews", "code_uploads"})
 
     def _build_collection_name(self, job_id: str) -> str:
         if self.knowledge_base_id == DEFAULT_KNOWLEDGE_BASE_ID:
@@ -251,6 +261,7 @@ class IndexManager:
                 file_hash_val=file_hash_val,
                 document_id=resolved_id,
             )
+            self._publish_prepared_source(prepared, allow_create=existing is None)
             self._write_prepared_vectors(
                 prepared,
                 collection_name,
@@ -278,6 +289,8 @@ class IndexManager:
             self._delete_vector_ids(collection_name, new_chunk_ids - old_chunk_ids)
             raise
 
+        self._refresh_activated_source(prepared)
+
         try:
             stale_vector_ids = (
                 self._list_vector_ids_for_document(
@@ -298,6 +311,67 @@ class IndexManager:
 
         self.repo.touch_index_state()
         return len(prepared.chunk_records)
+
+    def _publish_prepared_source(self, prepared: PreparedDocument, *, allow_create: bool = False) -> None:
+        """Publish text before embeddings without replacing the ready chunks.
+
+        Shadow rebuilds can contain temporary IDs for unregistered files. They
+        must never create new visible documents before the shadow is activated.
+        """
+        from app.services.staged_source_service import StagedSourceService
+
+        current = self.repo.get_by_id(prepared.document_id)
+        if current is None:
+            if not allow_create or not self._belongs_to_knowledge_base(prepared.source_path):
+                return
+        elif (current.source_path != prepared.source_path
+                or current.file_hash != prepared.registered_file_hash
+                or current.file_hash not in {prepared.source_content_hash, prepared.source_index_hash}):
+            # Historical rebuilds may repair stale metadata. Such content is
+            # published only through the existing atomic index activation.
+            return
+        # Upload registration uses SHA256 while the legacy indexing identity is
+        # xxh64. Keep the pointer bound to the registered original, rather than
+        # changing either durable identity before vector activation succeeds.
+        publication = replace(prepared, file_hash=current.file_hash) if current is not None else prepared
+        StagedSourceService(self.db, self.knowledge_base_id).publish_document(
+            publication, expected_version_no=prepared.current_version_no, allow_create=allow_create,
+        )
+
+    def _refresh_activated_source(self, prepared: PreparedDocument) -> None:
+        """Keep parsed code readable when activation replaces SHA256 with xxh64.
+
+        This runs after the atomic vector/chunk commit. Object-store failure
+        cannot roll back or delete an otherwise valid active vector index.
+        """
+        from app.services.staged_source_service import StagedSourceService
+
+        current = self.repo.get_by_id(prepared.document_id)
+        expected_version = prepared.current_version_no or 1
+        if (current is None or current.status != "ready" or current.source_path != prepared.source_path
+                or current.file_hash != prepared.file_hash or current.current_version_no != expected_version
+                or not prepared.source_content_hash):
+            return
+        try:
+            StagedSourceService(self.db, self.knowledge_base_id).publish_document(
+                prepared, expected_version_no=expected_version,
+            )
+            if (current.metadata_json or {}).get("source_preview_error"):
+                current.metadata_json = {key: value for key, value in current.metadata_json.items()
+                                         if key != "source_preview_error"}
+                self.db.commit()
+        except Exception as exc:
+            self.db.rollback()
+            logger.warning("Active source preview refresh failed (%s)", type(exc).__name__)
+            try:
+                current = self.repo.get_by_id(prepared.document_id)
+                if (current is not None and current.status == "ready" and current.file_hash == prepared.file_hash
+                        and current.current_version_no == expected_version):
+                    current.metadata_json = {**(current.metadata_json or {}), "source_preview_error": "SOURCE_PREVIEW_REFRESH_FAILED"}
+                    self.db.commit()
+            except Exception:
+                self.db.rollback()
+                logger.warning("Active source preview failure status could not be saved")
 
     def _attach_document_images(
         self,
@@ -347,8 +421,13 @@ class IndexManager:
         from app.models.knowledge_chunk import KnowledgeChunk
 
         from app.services.task_execution import job_stage
+        existing = self.repo.get_by_id(document_id)
+        current_version_no = existing.current_version_no if existing else None
+        registered_file_hash = existing.file_hash if existing else None
+        with file_path.open("rb") as original_stream:
+            source_content_hash = hashlib.file_digest(original_stream, "sha256").hexdigest()
+        source_index_hash = file_hash(file_path)
         with job_stage("parse", document_id=document_id):
-            existing = self.repo.get_by_id(document_id)
             options = ((existing.metadata_json or {}).get("parse_options") or {}) if existing else {}
             if options:
                 docs = load_document(file_path, force_ocr=bool(options.get("force_ocr")), ocr_pages=options.get("ocr_pages"))
@@ -408,6 +487,10 @@ class IndexManager:
                 },
             ))
 
+        with file_path.open("rb") as original_stream:
+            parsed_source_hash = hashlib.file_digest(original_stream, "sha256").hexdigest()
+        if parsed_source_hash != source_content_hash:
+            raise ValueError("Original document changed during parsing; retry indexing")
         return PreparedDocument(
             document_id=document_id,
             source_path=source_path,
@@ -416,6 +499,10 @@ class IndexManager:
             file_size=file_path.stat().st_size,
             vector_documents=chunk_result.chunks,
             chunk_records=chunk_records,
+            current_version_no=current_version_no,
+            registered_file_hash=registered_file_hash,
+            source_content_hash=source_content_hash,
+            source_index_hash=source_index_hash,
             parse_summary={
                 "page_count": len(docs),
                 "native_text_characters": sum(int(doc.metadata.get("native_text_characters", 0)) for doc in docs),
@@ -720,6 +807,7 @@ class IndexManager:
                     document_id=item.get("document_id") or str(uuid.uuid4()),
                 )
                 self._check_rebuild_cancelled(cancelled)
+                self._publish_prepared_source(prepared)
                 self._write_prepared_vectors(prepared, build_collection)
                 prepared_documents.append(prepared)
                 expected_chunk_ids.update(
@@ -808,6 +896,9 @@ class IndexManager:
             "Switched active collection: %s -> %s (chunks=%d)",
             old_collection, build_collection, len(expected_chunk_ids),
         )
+
+        for prepared in prepared_documents:
+            self._refresh_activated_source(prepared)
 
         return {
             "status": "completed",

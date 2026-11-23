@@ -121,6 +121,13 @@ class SearchHitOut(BaseModel):
     snippet: str
     content: str
     images: list[dict] = Field(default_factory=list)
+    source_state: str = ""
+    source_path: str = ""
+    revision: str = ""
+    input_hash: str = ""
+    current_version_no: int | None = None
+    start_line: int | None = None
+    end_line: int | None = None
 
 
 class DocumentTagsUpdate(BaseModel):

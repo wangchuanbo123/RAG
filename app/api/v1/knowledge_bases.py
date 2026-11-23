@@ -1293,7 +1293,11 @@ def search_chunks(
     from rag.retrievers.bm25_retriever import get_bm25_retriever
 
     retriever = get_bm25_retriever(knowledge_base_id)
-    docs = retriever.get_relevant_documents(query, top_k=limit)
+    from rag.retrievers.staged_source_retriever import StagedSourceRetriever
+
+    docs = StagedSourceRetriever(
+        knowledge_base_id, kind="text", primary=retriever,
+    ).retrieve_with_options([query])[:limit]
     if not docs:
         return []
 
@@ -1320,6 +1324,13 @@ def search_chunks(
                 item for item in (doc.metadata.get("images") or [])
                 if isinstance(item, dict)
             ],
+            source_state=doc.metadata.get("source_state", ""),
+            source_path=doc.metadata.get("source_path", ""),
+            revision=doc.metadata.get("revision", ""),
+            input_hash=doc.metadata.get("input_hash", ""),
+            current_version_no=doc.metadata.get("current_version_no"),
+            start_line=doc.metadata.get("start_line"),
+            end_line=doc.metadata.get("end_line"),
         ))
     return hits
 

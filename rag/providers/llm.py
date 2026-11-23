@@ -1,5 +1,6 @@
 from functools import cached_property
 from dataclasses import dataclass, field
+from copy import deepcopy
 import json
 from typing import Iterator
 from types import SimpleNamespace
@@ -33,8 +34,9 @@ class ChatOpenAI:
     it does not import or depend on langchain-openai.
     """
     def __init__(self, *, model, api_key, base_url, temperature=0, timeout=120,
-                 max_retries=2, http_client=None):
+                 max_retries=2, http_client=None, extra_body=None):
         self.model, self.base_url, self.temperature = model, base_url, temperature
+        self.extra_body = deepcopy(extra_body or {})
         self.timeout, self.max_tokens = timeout, None
         self._sdk = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout,
                            max_retries=max_retries, http_client=http_client)
@@ -53,6 +55,8 @@ class ChatOpenAI:
                    'temperature': self.temperature}
         if self.max_tokens is not None:
             payload['max_tokens'] = self.max_tokens
+        if self.extra_body:
+            payload['extra_body'] = deepcopy(self.extra_body)
         return payload
 
     def invoke(self, prompt):
@@ -129,12 +133,14 @@ class ZhipuLLMProvider:
         base_url: str,
         temperature: float = 0,
         timeout: float = 120,
+        extra_body: dict | None = None,
     ):
         self.model = model
         self.api_key = api_key
         self.base_url = base_url
         self.temperature = temperature
         self.timeout = timeout
+        self.extra_body = deepcopy(extra_body or {})
 
     @cached_property
     def _model(self):
@@ -150,6 +156,7 @@ class ZhipuLLMProvider:
             temperature=self.temperature,
             max_retries=2,
             timeout=self.timeout,
+            **({'extra_body': self.extra_body} if self.extra_body else {}),
         )
 
     def get_model(self):

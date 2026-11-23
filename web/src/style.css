@@ -1,6 +1,18 @@
-* {
-  box-sizing: border-box;
+:root {
+  color-scheme: light;
+  --ui-accent: #07b572;
+  --ui-accent-strong: #039d65;
+  --ui-accent-soft: #e8f8f0;
+  --ui-text: #182a24;
+  --ui-text-secondary: #65786d;
+  --ui-muted: #92a098;
+  --ui-border: #e5ece7;
+  --ui-surface: #ffffff;
+  --ui-surface-muted: #f7f9f8;
+  --ui-radius: 16px;
+  --ui-shadow: 0 4px 24px #173f2b06, 0 1px 3px #173f2b04;
 }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #ccd8d0 transparent; }
 html,
 body,
 #app {
@@ -10,9 +22,20 @@ body,
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei', Roboto, Helvetica, Arial, sans-serif;
-  color: #1f2330;
-  background: #fff;
+  color: var(--ui-text);
+  background: var(--ui-surface-muted);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
-button {
-  font-family: inherit;
+button, input, select, textarea { font-family: inherit; }
+button { transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease; }
+button:not(:disabled), summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--ui-accent); }
+:focus-visible { outline: 3px solid #07b57255; outline-offset: 3px; }
+::selection { background: #b9efd6; color: #144e35; }
+a { color: var(--ui-accent-strong); }
+.app-root { height: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

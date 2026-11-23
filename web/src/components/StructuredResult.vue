@@ -29,5 +29,8 @@ const fallback=computed(()=>{try{return JSON.stringify(props.system?codecodeSyst
   <span v-else class="result-value">{{scalar(value)}}</span>
 </template>
 <style scoped>
-.result-fields{margin:0}.result-fields>div{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid #edf1f6}.result-fields dt{color:#7a8799;font-size:11px;overflow-wrap:anywhere}.result-fields dd{min-width:0;margin:0;color:#344159;font-size:12px}.result-value{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.result-list{margin:0;padding-left:21px}.result-list>li{padding:5px 0}.result-list>li::marker{color:#7a8bc4}.result-empty{color:#8b97a8;font-size:11px}.result-json{margin:0;max-height:360px;overflow:auto;white-space:pre-wrap;font-size:11px}@media(max-width:700px){.result-fields>div{grid-template-columns:1fr;gap:4px}}
+.result-fields{margin:0}.result-fields>div{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--ui-border)}.result-fields dt{color:var(--ui-muted);font-size: 12px;overflow-wrap:anywhere}.result-fields dd{min-width:0;margin:0;color:var(--ui-text);font-size:12px}.result-value{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.result-list{margin:0;padding-left:21px}.result-list>li{padding:5px 0}.result-list>li::marker{color:#7a8bc4}.result-empty{color:var(--ui-muted);font-size: 12px}.result-json{margin:0;max-height:360px;overflow:auto;white-space:pre-wrap;font-size: 12px}@media(max-width:700px){.result-fields>div{grid-template-columns:1fr;gap:4px}}
+
+.result-fields>div{padding:11px 0;gap:15px}.result-fields dt{color:var(--ui-text-secondary)}.result-list>li::marker{color:var(--ui-accent-strong)}
+
 </style>

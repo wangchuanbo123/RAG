@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+import json
+from copy import deepcopy
+from dataclasses import dataclass, field
 
 from app.core import config
 
@@ -13,15 +15,21 @@ class ModelProfile:
     purpose: str
     provider: str
     model: str
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     base_url: str = ""
     required_capabilities: tuple[str, ...] = ()
+    extra_body: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "extra_body", deepcopy(self.extra_body))
 
     @property
     def profile_id(self) -> str:
         raw = "|".join(
             (self.purpose, self.provider, self.model, self.base_url)
         )
+        if self.extra_body:
+            raw += "|" + json.dumps(self.extra_body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def as_dict(self) -> dict:
@@ -70,6 +78,7 @@ def get_llm_profile(purpose: str) -> ModelProfile:
                 api_key=answer.api_key,
                 base_url=answer.base_url,
                 required_capabilities=("generate",),
+                extra_body=answer.extra_body,
             )
         values[purpose] = (
             config.GRAPH_EXTRACTION_PROVIDER,
@@ -93,10 +102,16 @@ def get_llm_profile(purpose: str) -> ModelProfile:
             api_key=config.GRAPH_ESCALATION_API_KEY or extraction.api_key,
             base_url=config.GRAPH_ESCALATION_BASE_URL or extraction.base_url,
             required_capabilities=("generate",),
+            extra_body=extraction.extra_body if config.GRAPH_ESCALATION_PROVIDER == "current" else {},
         )
     if purpose not in values:
         raise ValueError(f"Unsupported model purpose: {purpose}")
     provider, model, api_key, base_url, capabilities = values[purpose]
+    extra_body = {
+        "answer": config.ANSWER_LLM_EXTRA_BODY,
+        "rewrite": config.REWRITE_LLM_EXTRA_BODY,
+        "router": config.ROUTER_LLM_EXTRA_BODY,
+    }.get(purpose, {})
     return ModelProfile(
         purpose=purpose,
         provider=provider,
@@ -104,4 +119,5 @@ def get_llm_profile(purpose: str) -> ModelProfile:
         api_key=api_key,
         base_url=base_url,
         required_capabilities=capabilities,
+        extra_body=extra_body,
     )

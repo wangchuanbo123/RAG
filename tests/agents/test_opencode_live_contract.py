@@ -18,7 +18,7 @@ from app.agents.runtime import project_runtime_executable, runtime_environment
 from app.agents.settings import AgentSettings
 
 
-@pytest.mark.parametrize("api", ["openai", "anthropic"])
+@pytest.mark.parametrize("api", ["openai", "anthropic", "deepseek"])
 def test_real_opencode_structured_output_and_mcp(tmp_path, api, monkeypatch):
     try:
         executable = project_runtime_executable()
@@ -67,6 +67,13 @@ def test_real_opencode_structured_output_and_mcp(tmp_path, api, monkeypatch):
             model_calls.append(data)
             expected_path = "/v1/messages" if api == "anthropic" else "/v1/chat/completions"
             assert self.path == expected_path
+            if api == "deepseek":
+                assert data["model"] == "deepseek-flash"
+                assert data["thinking"] == {"type": "enabled"}
+                assert data["reasoning_effort"] == "high"
+                for message in data["messages"]:
+                    if message.get("role") == "assistant" and message.get("tool_calls"):
+                        assert message.get("reasoning_content") == "Synthetic reasoning for the next knowledge tool."
             names = [item["name"] if api == "anthropic" else item["function"]["name"] for item in data.get("tools", [])]
             assert set(names) == {"knowledge_get_schema", "knowledge_read_chunks"}, "Session prompt must await its scoped MCP catalog"
             if api == "anthropic":
@@ -106,6 +113,8 @@ def test_real_opencode_structured_output_and_mcp(tmp_path, api, monkeypatch):
             delta = {"role": "assistant", "content": final_json}
             if selected:
                 delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": f"call-{len(tool_results)}", "type": "function", "function": {"name": selected, "arguments": "{}"}}]}
+            if api == "deepseek":
+                delta["reasoning_content"] = "Synthetic reasoning for the next knowledge tool."
             if api == "anthropic":
                 block = {"type": "tool_use", "id": f"call-{len(tool_results)}", "name": selected, "input": {}} if selected else {"type": "text", "text": ""}
                 block_delta = {"type": "input_json_delta", "partial_json": "{}"} if selected else {"type": "text_delta", "text": final_json}
@@ -142,8 +151,10 @@ def test_real_opencode_structured_output_and_mcp(tmp_path, api, monkeypatch):
     monkeypatch.setattr(config, "ANSWER_LLM_PROVIDER", "anthropic_compatible" if api == "anthropic" else "openai_compatible")
     monkeypatch.setattr(config, "ANSWER_LLM_BASE_URL", f"http://127.0.0.1:{server.server_port}/v1")
     monkeypatch.setattr(config, "ANSWER_LLM_API_KEY", "synthetic")
-    monkeypatch.setattr(config, "ANSWER_LLM_MODEL", "test")
-    monkeypatch.setenv("CODECODE_MODEL", "rag/test")
+    selected_model = "deepseek-flash" if api == "deepseek" else "test"
+    monkeypatch.setattr(config, "ANSWER_LLM_MODEL", selected_model)
+    monkeypatch.setattr(config, "ANSWER_LLM_EXTRA_BODY", {"thinking": {"type": "enabled"}, "reasoning_effort": "high"} if api == "deepseek" else {})
+    monkeypatch.setenv("CODECODE_MODEL", "rag/" + selected_model)
     monkeypatch.setenv("AGENT_MAX_STEPS", "6")
     monkeypatch.setenv("AGENT_BACKEND_PROFILES_JSON", "{}")
     env = runtime_environment(tmp_path / "runtime", "synthetic-server-password")
@@ -155,7 +166,7 @@ def test_real_opencode_structured_output_and_mcp(tmp_path, api, monkeypatch):
         "permissions": [{"action": "*", "resource": "*", "effect": "allow"}]}), encoding="utf-8")
     with (tmp_path / "opencode.log").open("wb") as log:
         process = subprocess.Popen([executable, "serve", "--port", str(port), "--hostname", "127.0.0.1"], cwd=home, env=env, stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    backend = CodeCodeAgentBackend(AgentSettings(base_url=f"http://127.0.0.1:{port}", password="synthetic-server-password", model="rag/test", callback_url=f"http://127.0.0.1:{server.server_port}/mcp", workspace_root=workspace, timeout_seconds=40))
+    backend = CodeCodeAgentBackend(AgentSettings(base_url=f"http://127.0.0.1:{port}", password="synthetic-server-password", model="rag/" + selected_model, callback_url=f"http://127.0.0.1:{server.server_port}/mcp", workspace_root=workspace, timeout_seconds=40))
     native_messages = backend._messages
     def messages(send, path):
         rows = native_messages(send, path)

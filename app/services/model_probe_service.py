@@ -23,6 +23,7 @@ def _profile_key(container):
         "identity": getattr(container, name).identity().as_dict(),
         "endpoint": getattr(getattr(container, name), "base_url", ""),
         "credential": getattr(getattr(container, name), "api_key", ""),
+        "request_body": getattr(getattr(container, name), "extra_body", {}),
     }, sort_keys=True).encode()).hexdigest()) for name in ("llm", "embedding", "reranker"))
 
 
@@ -39,6 +40,13 @@ def last_model_probe(container=None):
 def _probe_one(kind, provider):
     started = time.perf_counter()
     probe = copy.copy(provider)
+    options = getattr(probe, "extra_body", {}) or {}
+    thinking = options.get("thinking")
+    thinking_enabled = (
+        thinking.get("type") == "enabled" if isinstance(thinking, dict)
+        else options.get("reasoning_effort") not in (None, "", "none")
+    )
+    token_budget = 1024 if thinking_enabled else 32
     if hasattr(probe, "timeout"):
         probe.timeout = 10
     # Do not share or mutate cached SDK clients with normal requests.
@@ -48,7 +56,7 @@ def _probe_one(kind, provider):
     if hasattr(provider, "_client"):
         probe._client = None
     if hasattr(probe, "max_tokens"):
-        probe.max_tokens = 32
+        probe.max_tokens = token_budget
     result = {**provider.identity().as_dict(), "status": "fail"}
     sdk_clients = []
 
@@ -67,7 +75,7 @@ def _probe_one(kind, provider):
         if kind == "answer":
             model = model_without_retries()
             if hasattr(model, "max_tokens"):
-                model.max_tokens = 32
+                model.max_tokens = token_budget
             if hasattr(model, "num_predict"):
                 model.num_predict = 32
             valid = bool(probe.generate("Reply with the single word OK.").strip())

@@ -139,7 +139,7 @@ export interface RouteDecision {
   rewrite?: { applied?: boolean; requested?: boolean; reason?: string }
   query_embedding?: { status?: string; shared?: boolean; dimensions?: number; elapsed_ms?: number }
   knowledge_bases?: Array<{ id: string; name: string; status?: string }>
-  retrieval_diagnostics?: Array<{ channel: string; status: 'ok' | 'degraded' | 'error' | 'skipped'; code: string; count: number; elapsed_ms: number; detail?: string }>
+  retrieval_diagnostics?: Array<{ channel: string; status: 'ok' | 'degraded' | 'error' | 'skipped'; code: string; count: number; elapsed_ms: number; detail?: string | Record<string, unknown> }>
   evidence_status?: 'sufficient' | 'insufficient' | 'unavailable'
   citation_validation?: { status?: 'valid' | 'invalid' | 'unverified' | 'not_applicable'; invalid_ids?: string[]; valid_ids?: string[]; support_status?: 'not_checked' | 'no_evidence' | 'lexical_overlap_only' }
 }
@@ -184,6 +184,14 @@ export interface CodeSnippet {
   end_line: number | null
   line_scope: 'file' | 'chunk'
   revision: string
+  snapshot_id?: string
+  content_hash?: string
+  verified?: boolean
+  source_complete?: boolean
+  truncated?: boolean
+  source_state?: string
+  current_version_no?: number | null
+  input_hash?: string
   origin: 'document' | 'repository' | 'generated'
   is_verbatim: boolean
   symbol_id?: string
@@ -213,6 +221,26 @@ export interface SourceItem {
   images?: SourceImage[]
   code_snippets?: CodeSnippet[]
   contains_code?: boolean
+  source_state?: string
+  indexing_status?: string
+  source_path?: string
+  revision?: string
+  current_version_no?: number | null
+  input_hash?: string
+  start_line?: number | null
+  end_line?: number | null
+}
+
+export interface SourcePreview {
+  path: string
+  content: string
+  start_line: number
+  end_line: number
+  revision: string
+  input_hash: string
+  source_state: string
+  verified: boolean
+  truncated: boolean
 }
 
 export interface SearchHit {
@@ -226,6 +254,13 @@ export interface SearchHit {
   snippet: string
   content: string
   images: SourceImage[]
+  source_state?: string
+  source_path?: string
+  revision?: string
+  input_hash?: string
+  current_version_no?: number | null
+  start_line?: number | null
+  end_line?: number | null
 }
 
 export interface ChunkNeighbor {
@@ -272,6 +307,8 @@ export interface KnowledgeDocument {
   updated_at: string
   indexed_at: string | null
   processing?: ProcessingState | null
+  source_search_ready?: boolean
+  retrieval_status?: 'preparing' | 'keyword_ready' | 'indexed' | 'unavailable'
 }
 
 export interface ProcessingStage { name: string; status: string }

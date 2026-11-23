@@ -15,6 +15,10 @@ for key, value in {
     "CONNECTOR_SCHEDULER_ENABLED": "false",
     "BACKUP_MONTHLY_ENABLED": "false",
     "GRAPH_COMMUNITY_MAINTENANCE_ENABLED": "false",
+    "LLM_EXTRA_BODY_JSON": "{}",
+    "ANSWER_LLM_EXTRA_BODY_JSON": "{}",
+    "REWRITE_LLM_EXTRA_BODY_JSON": "{}",
+    "ROUTER_LLM_EXTRA_BODY_JSON": "{}",
 }.items():
     os.environ.setdefault(key, value)
 

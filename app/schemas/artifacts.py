@@ -31,6 +31,14 @@ class CodeSnippet(BaseModel):
     revision: str = ""
     origin: Literal["document", "repository", "generated"] = "document"
     is_verbatim: bool = True
+    snapshot_id: str = ""
+    content_hash: str = ""
+    verified: bool = False
+    source_complete: bool = False
+    truncated: bool = False
+    source_state: str = ""
+    current_version_no: int | None = None
+    input_hash: str = ""
     symbol_id: str = ""
     qualified_name: str = ""
     chunk_index: int | None = None

@@ -38,12 +38,15 @@ def create_llm_provider(
     ollama_model=OLLAMA_LLM_MODEL,
     ollama_base_url=OLLAMA_BASE_URL,
     allow_ollama_fallback: bool | None = None,
+    extra_body: dict | None = None,
 ) -> LLMProvider:
     provider = provider.lower()
     if allow_ollama_fallback is None:
         allow_ollama_fallback = True
 
     if provider == "ollama":
+        if extra_body:
+            raise ValueError("Extra request body requires an OpenAI-compatible LLM provider")
         from rag.providers.llm import OllamaLLMProvider
 
         return OllamaLLMProvider(
@@ -76,6 +79,8 @@ def create_llm_provider(
             )
 
         if provider in {"anthropic", "anthropic_compatible"}:
+            if extra_body:
+                raise ValueError("Extra request body requires an OpenAI-compatible LLM provider")
             from rag.providers.llm import AnthropicCompatibleLLMProvider as ProviderClass
         elif provider in {"zhipu", "zai", "glm"}:
             from rag.providers.llm import ZhipuLLMProvider as ProviderClass
@@ -87,6 +92,7 @@ def create_llm_provider(
             api_key=api_key,
             base_url=base_url,
             timeout=PROVIDER_TIMEOUT_SECONDS,
+            **({"extra_body": extra_body} if extra_body else {}),
         )
 
     raise ValueError(f"Unsupported LLM provider: {provider}")
@@ -100,6 +106,7 @@ def get_llm_provider(purpose: str = "answer") -> LLMProvider:
         model=profile.model,
         api_key=profile.api_key,
         base_url=profile.base_url,
+        **({"extra_body": profile.extra_body} if profile.extra_body else {}),
     )
     identity = provider.identity()
     missing = [

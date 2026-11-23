@@ -10,8 +10,10 @@
 """
 
 import os
+import json
 import re
 import secrets
+from copy import deepcopy
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -106,20 +108,43 @@ LLM_BASE_URL = (
 
 # Purpose-specific model profiles. Legacy LLM_* values remain the defaults so
 # existing local deployments keep exactly the same behavior.
+def _env_llm_extra_body(name: str, inherited: dict | None = None) -> dict:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return deepcopy(inherited or {})
+    def reject_constant(_):
+        raise ValueError("Non-finite JSON values are not supported")
+
+    try:
+        value = json.loads(raw, parse_constant=reject_constant)
+    except (ValueError, TypeError):
+        raise ValueError(f"{name} must contain a valid JSON object") from None
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must contain a JSON object")
+    if set(value) & {"model", "messages", "stream", "stream_options", "tools", "tool_choice"}:
+        raise ValueError(f"{name} cannot override application-controlled request fields")
+    return value
+
+
+LLM_EXTRA_BODY = _env_llm_extra_body("LLM_EXTRA_BODY_JSON")
+
 ANSWER_LLM_PROVIDER = (os.getenv("ANSWER_LLM_PROVIDER") or LLM_PROVIDER).lower()
 ANSWER_LLM_MODEL = os.getenv("ANSWER_LLM_MODEL") or LLM_MODEL
 ANSWER_LLM_API_KEY = os.getenv("ANSWER_LLM_API_KEY") or LLM_API_KEY
 ANSWER_LLM_BASE_URL = os.getenv("ANSWER_LLM_BASE_URL") or LLM_BASE_URL
+ANSWER_LLM_EXTRA_BODY = _env_llm_extra_body("ANSWER_LLM_EXTRA_BODY_JSON", LLM_EXTRA_BODY)
 
 REWRITE_LLM_PROVIDER = (os.getenv("REWRITE_LLM_PROVIDER") or ANSWER_LLM_PROVIDER).lower()
 REWRITE_LLM_MODEL = os.getenv("REWRITE_LLM_MODEL") or ANSWER_LLM_MODEL
 REWRITE_LLM_API_KEY = os.getenv("REWRITE_LLM_API_KEY") or ANSWER_LLM_API_KEY
 REWRITE_LLM_BASE_URL = os.getenv("REWRITE_LLM_BASE_URL") or ANSWER_LLM_BASE_URL
+REWRITE_LLM_EXTRA_BODY = _env_llm_extra_body("REWRITE_LLM_EXTRA_BODY_JSON", ANSWER_LLM_EXTRA_BODY)
 
 ROUTER_LLM_PROVIDER = (os.getenv("ROUTER_LLM_PROVIDER") or ANSWER_LLM_PROVIDER).lower()
 ROUTER_LLM_MODEL = os.getenv("ROUTER_LLM_MODEL") or ANSWER_LLM_MODEL
 ROUTER_LLM_API_KEY = os.getenv("ROUTER_LLM_API_KEY") or ANSWER_LLM_API_KEY
 ROUTER_LLM_BASE_URL = os.getenv("ROUTER_LLM_BASE_URL") or ANSWER_LLM_BASE_URL
+ROUTER_LLM_EXTRA_BODY = _env_llm_extra_body("ROUTER_LLM_EXTRA_BODY_JSON", ANSWER_LLM_EXTRA_BODY)
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_LLM_MODEL = os.getenv("OLLAMA_LLM_MODEL", "qwen3:4b")
@@ -323,6 +348,8 @@ CODE_PARSE_WORKERS = int(os.getenv("CODE_PARSE_WORKERS", "4"))
 CODE_MAX_FILE_SIZE_MB = int(os.getenv("CODE_MAX_FILE_SIZE_MB", "2"))
 CODE_SNAPSHOT_RETENTION = int(os.getenv("CODE_SNAPSHOT_RETENTION", "3"))
 CODE_SEARCH_K = int(os.getenv("CODE_SEARCH_K", "12"))
+CODE_SOURCE_AGENT_ENABLED = _env_bool("CODE_SOURCE_AGENT_ENABLED", True)
+CODE_SOURCE_AGENT_MAX_STEPS = min(5, max(1, int(os.getenv("CODE_SOURCE_AGENT_MAX_STEPS", "3"))))
 CODE_VECTOR_ENABLED = _env_bool("CODE_VECTOR_ENABLED", True)
 CODE_VECTOR_SEARCH_K = int(os.getenv("CODE_VECTOR_SEARCH_K", "12"))
 CODE_VECTOR_MAX_CHARS = int(os.getenv("CODE_VECTOR_MAX_CHARS", "6000"))

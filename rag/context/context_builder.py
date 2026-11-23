@@ -193,6 +193,23 @@ def build_context(
             lines.append(f"页码：{page}")
         if section:
             lines.append(f"章节：{section}")
+        source_state = doc.metadata.get("source_state")
+        if source_state in {"parsed", "source_ready"}:
+            lines.append("处理状态：已解析，当前依据来自文件与关键词检索；此来源不表示向量或图谱已经完成。")
+            if doc.metadata.get("revision"):
+                lines.append(f"资料版本：{doc.metadata['revision']}")
+            if doc.metadata.get("current_version_no") is not None:
+                lines.append(f"文档版本号：{doc.metadata['current_version_no']}")
+        if doc.metadata.get("_channel") == "code" or doc.metadata.get("snapshot_id"):
+            if doc.metadata.get("revision"):
+                lines.append(f"代码版本：{doc.metadata['revision']}")
+            start, end = doc.metadata.get("start_line"), doc.metadata.get("end_line")
+            if start is not None:
+                lines.append(f"源码行：{start}–{end if end is not None else start}")
+            verified = doc.metadata.get("source_verified", doc.metadata.get("verified", False))
+            lines.append("源码依据：已核验归档源码" if verified else "源码依据：未核验的解析摘录，仅供有限参考")
+            if doc.metadata.get("source_complete") is False:
+                lines.append("源码归档不完整，不能据此断言缺失代码不存在。")
         graph_facts = doc.metadata.get("graph_facts")
         if graph_facts:
             lines.append("图谱事实：" + _truncate_at_boundary("; ".join(graph_facts[:3]), min(200, max(10, remaining // 4))))
@@ -225,6 +242,18 @@ def build_context(
             "retrieval_diagnostics": doc.metadata.get("retrieval_diagnostics", []),
             "knowledge_base_id": doc.metadata.get("knowledge_base_id", ""),
             "knowledge_base_name": doc.metadata.get("knowledge_base_name", ""),
+            "snapshot_id": doc.metadata.get("snapshot_id", ""),
+            "revision": doc.metadata.get("revision", ""),
+            "source_verified": doc.metadata.get("source_verified", doc.metadata.get("verified", False)),
+            "source_complete": doc.metadata.get("source_complete"),
+            "retrieval_methods": doc.metadata.get("retrieval_methods", []),
+            "source_state": source_state or "",
+            "current_version_no": doc.metadata.get("current_version_no"),
+            "input_hash": doc.metadata.get("input_hash", ""),
+            "source_path": doc.metadata.get("source_path", ""),
+            "start_line": doc.metadata.get("start_line"),
+            "end_line": doc.metadata.get("end_line"),
+            "indexing_status": doc.metadata.get("indexing_status", ""),
         })
 
     context = "\n\n".join(context_parts) if context_parts else "知识库中没有与该问题相关的信息。"

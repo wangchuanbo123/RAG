@@ -64,6 +64,40 @@ def test_endpoint_and_credential_rotation_invalidates_probe(container):
     assert probes.last_model_probe(container) is None
 
 
+def test_request_options_rotation_invalidates_probe(container):
+    container.llm.extra_body = {"thinking": {"type": "enabled"}, "reasoning_effort": "high"}
+    probes.probe_models(container)
+    container.llm.extra_body["reasoning_effort"] = "low"
+    assert probes.last_model_probe(container) is None
+
+
+def test_thinking_probe_preserves_options_and_allows_tokens_for_final_answer(monkeypatch):
+    import json
+    from rag.providers import llm
+
+    def handler(request):
+        payload = json.loads(request.content)
+        assert payload["thinking"] == {"type": "enabled"}
+        assert payload["reasoning_effort"] == "high"
+        assert payload["max_tokens"] == 1024
+        return httpx.Response(200, json={
+            "id": "probe", "object": "chat.completion", "created": 1, "model": "deepseek-flash",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK", "reasoning_content": "private reasoning"}, "finish_reason": "stop"}],
+        })
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    original = llm.ChatOpenAI
+    monkeypatch.setattr(llm, "ChatOpenAI", lambda **kwargs: original(**kwargs, http_client=client))
+    provider = llm.OpenAICompatibleLLMProvider(
+        model="deepseek-flash", api_key="synthetic-key", base_url="https://models.example",
+        extra_body={"thinking": {"type": "enabled"}, "reasoning_effort": "high"},
+    )
+    result = probes._probe_one("answer", provider)
+    assert result["status"] == "ok"
+    assert "private reasoning" not in str(result)
+    assert client.is_closed
+
+
 def test_probe_sanitizes_provider_error(container):
     container.llm.failure = True
     result = probes.probe_models(container)

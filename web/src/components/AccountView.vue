@@ -35,5 +35,9 @@ async function save(): Promise<void> {
   </div>
 </template>
 <style scoped>
-.settings-page{height:100%;overflow:auto;padding:24px}.settings-page>p,form>p{color:#758296;font-size:12px}form{display:grid;gap:14px;max-width:480px;padding:22px;border:1px solid #e1e7f0;border-radius:12px;background:white}h3,form p{margin:0}label{display:grid;gap:6px;color:#526177;font-size:12px}input{padding:10px;border:1px solid #dce3ed;border-radius:8px}button{padding:10px;border:0;border-radius:8px;color:white;background:#4f6ef7;cursor:pointer}button:disabled{opacity:.5}.error{color:#b42318}
+.settings-page{height:100%;overflow:auto;padding:24px}.settings-page>p,form>p{color:var(--ui-muted);font-size:12px}form{display:grid;gap:14px;max-width:480px;padding:22px;border:1px solid var(--ui-border);border-radius: var(--ui-radius);background: var(--ui-surface)}h3,form p{margin:0}label{display:grid;gap:6px;color:var(--ui-text-secondary);font-size:12px}input{padding:10px;border:1px solid var(--ui-border);border-radius:8px}button{padding:10px;border:0;border-radius:8px;color:white;background:var(--ui-accent);cursor:pointer}button:disabled{opacity:.5}.error{color:#b42318}
+
+.settings-page{padding:28px;background:var(--ui-surface-muted)}.settings-page>h2{margin:0;font-size:23px;letter-spacing:-.5px;color:var(--ui-text)}.settings-page>p{margin:8px 0 24px;color:var(--ui-text-secondary)}form{max-width:540px;gap:17px;padding:26px;box-shadow:var(--ui-shadow);border-top:3px solid var(--ui-accent)}form>h3{font-size:17px}form>p{line-height:1.8}form>small{font-size:11px;line-height:1.8;color:var(--ui-text-secondary)}input{border-radius:10px;padding:12px;background:var(--ui-surface-muted);font:inherit;font-size:13px}button{padding:12px;border-radius:10px;font:inherit;font-size:13px}button:hover:not(:disabled){background:var(--ui-accent-strong)}
+@media(max-width:600px){.settings-page{padding:18px 14px}.settings-page>h2{font-size:21px}form{padding:19px;max-width:100%}}
+
 </style>

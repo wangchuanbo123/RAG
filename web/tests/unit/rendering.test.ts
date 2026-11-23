@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import AnswerContent from '../../src/components/AnswerContent.vue'
 import MessageList from '../../src/components/MessageList.vue'
+import ConversationSidebar from '../../src/components/ConversationSidebar.vue'
 import JobsView from '../../src/components/JobsView.vue'
 import { knowledgeBaseKey } from '../../src/composables/usePermissions'
 import * as api from '../../src/api/client'
@@ -10,6 +11,35 @@ vi.mock('../../src/api/client', () => ({ listIndexJobPage: vi.fn(), cancelIndexJ
 const composerProps = { messages: [], loading: false, sending: false, knowledgeBaseId: 'kb', knowledgeBases: [], documents: [], folders: [], tags: [], submitMessage: vi.fn().mockResolvedValue(true) }
 
 describe('answer rendering and actions', () => {
+  it.each(['welcome', 'follow-up'])('fills a %s suggestion into the draft and waits for explicit submission', async mode => {
+    const submit = vi.fn().mockResolvedValue(true)
+    const wrapper = mount(MessageList, { props: {
+      ...composerProps, knowledgeBases: [{ id: 'kb', name: '测试库' }] as never,
+      messages: mode === 'follow-up' ? [{ id: 'suggestion-answer', role: 'assistant', content: '已有回答', status: 'completed', created_at: '' }] as never : [],
+      submitMessage: submit,
+    } })
+    await wrapper.find(mode === 'welcome' ? '.welcome-suggestions button' : '.suggestions button').trigger('click')
+    expect(submit).not.toHaveBeenCalled()
+    expect(wrapper.find('textarea').element.value).toContain('总结')
+    await wrapper.find('.send-btn').trigger('click'); await flushPromises()
+    expect(submit).toHaveBeenCalledOnce()
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ scope: { selection_kind: 'knowledge_base', knowledge_base_ids: ['kb'] } }))
+  })
+
+  it('filters conversation history without changing the selected conversation identifier', async () => {
+    const wrapper = mount(ConversationSidebar, { props: {
+      conversations: [{ id: 'orders', title: '订单流程' }, { id: 'payments', title: '支付说明' }] as never,
+      activeId: 'orders', loading: false,
+    } })
+    await wrapper.find('[aria-label="搜索会话"]').setValue('支付')
+    expect(wrapper.findAll('.conv-item')).toHaveLength(1)
+    await wrapper.find('.conv-select').trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['payments']])
+    await wrapper.find('[aria-label="搜索会话"]').setValue('未记录的会话')
+    expect(wrapper.text()).toContain('没有匹配的会话')
+    expect(wrapper.emitted('delete')).toBeUndefined()
+  })
+
   it.each(['/* block comment */', '"""Python docstring"""', "'''Python docstring'''"] )('renders code safely: %s', content => {
     const wrapper = mount(AnswerContent, { props: { content: '```python\n'+content+'\n```' } })
     expect(wrapper.find('pre').text()).toBe(content)

@@ -52,6 +52,51 @@ def test_openai_stream_delivers_incremental_text_and_final_usage(monkeypatch):
         client.close()
 
 
+@pytest.mark.parametrize('stream', [False, True])
+def test_deepseek_options_reach_http_without_exposing_reasoning(monkeypatch, stream):
+    options = {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'}
+    usage = []
+    monkeypatch.setattr(llm, 'record_usage', usage.append)
+
+    def handler(request):
+        assert request.url.path == '/chat/completions'
+        payload = json.loads(request.content)
+        assert payload['model'] == 'deepseek-flash'
+        assert payload['thinking'] == {'type': 'enabled'}
+        assert payload['reasoning_effort'] == 'high'
+        assert payload['messages'] == [{'role': 'user', 'content': 'Reply OK'}]
+        if stream:
+            assert payload['stream'] is True
+            frames = [
+                {'id': 'r', 'choices': [{'index': 0, 'delta': {'reasoning_content': 'private reasoning'}, 'finish_reason': None}]},
+                {'id': 'r', 'choices': [{'index': 0, 'delta': {'content': 'OK'}, 'finish_reason': 'stop'}],
+                 'usage': {'prompt_tokens': 2, 'completion_tokens': 9, 'total_tokens': 11}},
+            ]
+            return httpx.Response(200, headers={'content-type': 'text/event-stream'}, text=''.join(
+                'data: ' + json.dumps(frame) + '\n\n' for frame in frames
+            ) + 'data: [DONE]\n\n')
+        assert not payload.get('stream')
+        return httpx.Response(200, json={
+            'id': 'r', 'object': 'chat.completion', 'created': 1, 'model': 'deepseek-flash',
+            'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'OK',
+                         'reasoning_content': 'private reasoning'}, 'finish_reason': 'stop'}],
+            'usage': {'prompt_tokens': 2, 'completion_tokens': 9, 'total_tokens': 11},
+        })
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    sdk = llm.OpenAI
+    monkeypatch.setattr(llm, 'OpenAI', lambda **kwargs: sdk(**{**kwargs, 'http_client': client}))
+    provider = llm.OpenAICompatibleLLMProvider(
+        'deepseek-flash', 'synthetic-key', 'https://model.invalid', extra_body=options,
+    )
+    options['thinking']['type'] = 'disabled'
+    try:
+        assert (''.join(provider.stream('Reply OK')) if stream else provider.generate('Reply OK')) == 'OK'
+        assert usage[-1]['total_tokens'] == 11
+    finally:
+        provider.get_model().close()
+
+
 def test_openai_stream_close_releases_upstream_http_stream():
     class TrackingStream(httpx.SyncByteStream):
         closed=False

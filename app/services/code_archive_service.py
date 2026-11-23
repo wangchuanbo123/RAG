@@ -142,6 +142,8 @@ class CodeArchiveService:
             candidate = Path((source.config_json or {})["location"]).resolve()
             if not candidate.is_relative_to(destination) or not candidate.is_dir():
                 raise ValueError("代码解压目录不可用")
+            from app.services.code_index_service import publish_code_source_preview
+            publish_code_source_preview(self.db, self.knowledge_base_id, candidate, source.id)
             archive.unlink(missing_ok=True)
             return candidate
         stage = root / ("extract-" + uuid.uuid4().hex)
@@ -182,6 +184,8 @@ class CodeArchiveService:
             source.last_sync_status = "running"
             source.last_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
             self.db.commit()
+            from app.services.code_index_service import publish_code_source_preview
+            publish_code_source_preview(self.db, self.knowledge_base_id, code_root, source.id)
             archive.unlink(missing_ok=True)
             return code_root
         except (zipfile.BadZipFile, ValueError, OSError, NotImplementedError) as exc:

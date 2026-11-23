@@ -7,6 +7,13 @@ from rag.retrieval_strategy import get_retrieval_policy
 from rag.routing import route_query
 
 
+def _available(retriever):
+    if retriever is None:
+        return False
+    check = getattr(retriever, "is_available", None)
+    return bool(check()) if callable(check) else True
+
+
 def create_route_node(runtime):
     def route_node(state):
         options = state.get("retrieval_options") or {}
@@ -18,7 +25,8 @@ def create_route_node(runtime):
             scope=scope,
             router_llm=runtime.router_llm,
             graph_available=runtime.graph_retriever is not None,
-            code_available=runtime.code_retriever is not None,
+            code_available=_available(runtime.code_retriever),
+            strategy=policy.name,
         )
         allowed_document_ids = resolve_scope_document_ids(
             runtime.knowledge_base_id,
@@ -54,7 +62,8 @@ def create_post_rewrite_route_node(runtime):
             scope=options.get("scope") or {},
             router_llm=None,
             graph_available=runtime.graph_retriever is not None,
-            code_available=runtime.code_retriever is not None,
+            code_available=_available(runtime.code_retriever),
+            strategy=current.get("strategy", "standard"),
         )
         rerouted["strategy"] = current.get("strategy", "standard")
         rerouted["rewrite"] = rewrite

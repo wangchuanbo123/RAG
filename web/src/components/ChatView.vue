@@ -6,9 +6,12 @@ import { useConversations } from '../composables/useConversations'
 import ConversationSidebar from './ConversationSidebar.vue'
 import MessageList from './MessageList.vue'
 import { navigate, navigationState } from '../composables/useNavigation'
+import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ knowledgeBaseId: string; knowledgeBases: KnowledgeBase[] }>()
 const conv = useConversations()
+const isCompact = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 980px)').matches
+const historyCollapsed = ref(isCompact())
 let disposed = false
 onBeforeUnmount(() => { disposed = true })
 const documents = ref<KnowledgeDocument[]>([])
@@ -46,6 +49,12 @@ function onSend(payload: { content: string; strategy: RetrievalStrategy; scope?:
 
 function onCreate(): void {
   void conv.create(props.knowledgeBaseId).catch(() => {})
+  if (isCompact()) historyCollapsed.value = true
+}
+
+function onSelect(id: string): void {
+  void conv.select(id)
+  if (isCompact()) historyCollapsed.value = true
 }
 
 watch(() => props.knowledgeBaseId, () => {
@@ -59,12 +68,16 @@ watch(() => props.knowledgeBaseId, () => {
 </script>
 
 <template>
-  <div class="chat-layout">
+  <div class="chat-layout" :class="{ 'history-collapsed': historyCollapsed }">
+    <button v-if="!historyCollapsed" class="history-backdrop" aria-label="关闭会话列表" @click="historyCollapsed=true"></button>
     <ConversationSidebar
+      v-show="!historyCollapsed"
+      id="chat-history"
+      class="chat-history"
       :conversations="visibleConversations"
       :active-id="conv.activeId.value"
       :loading="conv.loadingList.value"
-      @select="conv.select"
+      @select="onSelect"
       @create="onCreate"
       @rename="conv.rename"
       @delete="conv.remove"
@@ -72,10 +85,11 @@ watch(() => props.knowledgeBaseId, () => {
 
     <div class="chat-area">
       <header class="topbar">
+        <button class="history-toggle" :aria-expanded="!historyCollapsed" aria-controls="chat-history" :aria-label="historyCollapsed?'展开会话列表':'收起会话列表'" :title="historyCollapsed?'展开会话列表':'收起会话列表'" @click="historyCollapsed=!historyCollapsed"><UiIcon name="menu" :size="18" /></button>
         <span class="topbar-title">
           {{ conv.activeId.value ? '当前会话' : '企业知识库助手' }}
         </span>
-        <span class="topbar-hint">同步问答与流式问答使用同一检索工作流</span>
+        <span class="topbar-hint"><i></i>文档 · 图谱 · 代码</span>
       </header>
 
       <p v-if="conv.errorMsg.value" class="global-error">{{ conv.errorMsg.value }}</p>
@@ -99,32 +113,19 @@ watch(() => props.knowledgeBaseId, () => {
 </template>
 
 <style scoped>
-.chat-layout {
-  display: flex;
-  height: 100%;
-  overflow: hidden;
-}
+.chat-layout { position:relative; display:flex; height:100%; overflow:hidden; background:var(--ui-surface,#fff); }
 .chat-area {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: #fff;
+  background: var(--ui-surface,#fff);
 }
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  border-bottom: 1px solid #e5e7eb;
-  background: #fff;
-}
-.topbar-title {
-  font-weight: 600;
-  color: #333;
-  font-size: 15px;
-}
-.topbar-hint { color: #9aa4b2; font-size: 11px; }
+.topbar { flex-shrink:0; display:flex; align-items:center; gap:12px; min-height:58px; padding:10px 26px; border-bottom:1px solid var(--ui-border,#e5ece7); background:var(--ui-surface,#fff); }
+.topbar-title { flex:1; font-weight:600; color:var(--ui-text,#182a24); font-size:13px; }
+.topbar-hint { display:flex;align-items:center;gap:7px;color:var(--ui-text-secondary,#65786d);font-size:11px; }
+.topbar-hint i{width:6px;height:6px;border-radius:50%;background:var(--ui-accent,#07b572);box-shadow:0 0 0 4px var(--ui-accent-soft,#e8f8f0)}
+.history-toggle{display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ui-text-secondary,#65786d);cursor:pointer}.history-toggle:hover{background:var(--ui-accent-soft,#e8f8f0);color:var(--ui-accent-strong,#039d65)}.history-toggle:focus-visible{outline:2px solid var(--ui-accent,#07b572);outline-offset:2px}.history-backdrop{display:none}
 .global-error {
   margin: 0;
   padding: 8px 16px;
@@ -135,8 +136,7 @@ watch(() => props.knowledgeBaseId, () => {
 }
 
 @media (max-width: 640px) {
-  .topbar-title {
-    font-size: 13px;
-  }
+  .topbar{padding:8px 12px;gap:8px;min-height:48px}.topbar-title{font-size:12px}.topbar-hint{font-size:10px}.topbar-hint i{display:none}
 }
+@media(max-width:980px){.chat-layout :deep(.chat-history){position:absolute;inset:0 auto 0 0;z-index:22;width:min(280px,85%);box-shadow:14px 0 40px #153f2820}.history-backdrop{display:block;position:absolute;inset:0;z-index:21;padding:0;border:0;background:#16382932;cursor:pointer}}
 </style>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import asdict
 from typing import Any
 
 from app.core.config import RETRIEVAL_ROUTER_MODE, ROUTER_LLM_ENABLED
@@ -44,7 +45,11 @@ def route_query(
     router_llm=None,
     graph_available: bool = False,
     code_available: bool = False,
+    strategy: str = "standard",
 ) -> dict:
+    from rag.code_graph.query_plan import plan_code_query
+
+    code_plan = plan_code_query(query, strategy)
     requested = list(dict.fromkeys(explicit_channels or []))
     reasons: list[str] = []
     method = "explicit" if requested else "rules"
@@ -59,7 +64,14 @@ def route_query(
         # "module/模块" alone is a domain concept as often as a code symbol.
         # More specific terms such as call, class, source or implementation
         # still route module-related source questions to the code channel.
-        if _contains_term(query, _CODE_TERMS - {"module", "模块"}):
+        code_anchor = bool(code_plan.paths or re.search(
+            r"\b(?:[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b",
+            query,
+        ) or re.search(r"\b[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*\(", query))
+        troubleshooting = any(term in query.lower() for term in (
+            "报错", "堆栈", "调试", "排障", "traceback", "stack trace", "deadlock",
+        ))
+        if _contains_term(query, _CODE_TERMS - {"module", "模块"}) or code_anchor or troubleshooting:
             requested.append("code")
             reasons.append("问题包含代码、符号或调用意图")
             confidence = 0.9
@@ -117,4 +129,5 @@ def route_query(
             "folder_id": None,
             "metadata": {},
         },
+        "code_plan": asdict(code_plan) if "code" in selected else {},
     }

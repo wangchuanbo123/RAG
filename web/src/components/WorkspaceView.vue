@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, provide, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import * as api from '../api/client'
 import type { KnowledgeBase } from '../types'
 import { useAuth } from '../composables/useAuth'
@@ -10,7 +10,6 @@ import ReadinessView from './ReadinessView.vue'
 import RetrievalDebugView from './RetrievalDebugView.vue'
 import SearchView from './SearchView.vue'
 import SourcesView from './SourcesView.vue'
-import CodeGraphView from './CodeGraphView.vue'
 import GraphManagementView from './GraphManagementView.vue'
 import BackupsView from './BackupsView.vue'
 import KnowledgeBaseManager from './KnowledgeBaseManager.vue'
@@ -18,6 +17,7 @@ import OnboardingWizard from './OnboardingWizard.vue'
 import AccountView from './AccountView.vue'
 import UsersView from './UsersView.vue'
 import AgentWorkbenchView from './AgentWorkbenchView.vue'
+import UiIcon from './UiIcon.vue'
 import { knowledgeBaseKey } from '../composables/usePermissions'
 import { navigate, navigationState, type Page } from '../composables/useNavigation'
 import { resetSessionRequests } from '../api/session'
@@ -25,6 +25,7 @@ import { useConversations } from '../composables/useConversations'
 
 // 图谱引擎体积较大，仅在用户进入知识图谱页面时加载。
 const GraphView = defineAsyncComponent(() => import('./GraphView.vue'))
+const CodeGraphView = defineAsyncComponent(() => import('./CodeGraphView.vue'))
 
 const page = ref<Page>(navigationState.value.page)
 const knowledgeBases = ref<KnowledgeBase[]>([])
@@ -32,6 +33,20 @@ const selectedKnowledgeBaseId = ref('')
 const error = ref('')
 const showKnowledgeBaseManager = ref(false)
 const showOnboarding = ref(false)
+const sidebarCollapsed = ref(window.localStorage.getItem('rag:sidebar-collapsed') === 'true')
+const mobileNavOpen = ref(false)
+const viewportWidth = ref(window.innerWidth)
+const navigationExpanded = computed(() => viewportWidth.value <= 760 ? mobileNavOpen.value : !sidebarCollapsed.value)
+const roleLabel = computed(() => user.value?.role === 'admin' ? '管理员' : '团队成员')
+function updateViewport(): void { viewportWidth.value = window.innerWidth; if (viewportWidth.value > 760) mobileNavOpen.value = false }
+function toggleNavigation(): void {
+  if (viewportWidth.value <= 760) mobileNavOpen.value = !mobileNavOpen.value
+  else { sidebarCollapsed.value = !sidebarCollapsed.value; window.localStorage.setItem('rag:sidebar-collapsed', String(sidebarCollapsed.value)) }
+}
+function closeMobileNavigation(event: KeyboardEvent): void { if (event.key === 'Escape') mobileNavOpen.value = false }
+onMounted(() => { window.addEventListener('resize', updateViewport); window.addEventListener('keydown', closeMobileNavigation) })
+onBeforeUnmount(() => { window.removeEventListener('resize', updateViewport); window.removeEventListener('keydown', closeMobileNavigation) })
+watch(page, () => { mobileNavOpen.value = false })
 const { user, logout } = useAuth()
 
 const selectedKnowledgeBase = computed(() =>
@@ -116,20 +131,20 @@ watch(navigationState, route => {
 })
 
 const navigation: Array<{ id: Page; label: string; icon: string }> = [
-  { id: 'chat', label: '知识问答', icon: '◈' },
-  { id: 'agents', label: '知识智能体', icon: '✦' },
-  { id: 'search', label: '全文搜索', icon: '⌕' },
-  { id: 'documents', label: '文档管理', icon: '▤' },
-  { id: 'sources', label: '数据源与成员', icon: '◇' },
-  { id: 'jobs', label: '索引任务', icon: '◷' },
-  { id: 'graph', label: '知识图谱', icon: '⌘' },
-  { id: 'code-graph', label: '代码图谱', icon: '⌗' },
-  { id: 'graph-management', label: '图谱治理', icon: '◎' },
-  { id: 'backups', label: '备份与恢复', icon: '↶' },
-  { id: 'debug', label: '检索调试', icon: '⌕' },
-  { id: 'readiness', label: '运行状态', icon: '●' },
-  { id: 'users', label: '用户管理', icon: '♙' },
-  { id: 'account', label: '账号设置', icon: '⚙' },
+  { id: 'chat', label: '知识问答', icon: 'chat' },
+  { id: 'agents', label: '知识智能体', icon: 'sparkles' },
+  { id: 'search', label: '全文搜索', icon: 'search' },
+  { id: 'documents', label: '文档管理', icon: 'documents' },
+  { id: 'sources', label: '数据源与成员', icon: 'folder' },
+  { id: 'jobs', label: '索引任务', icon: 'activity' },
+  { id: 'graph', label: '知识图谱', icon: 'network' },
+  { id: 'code-graph', label: '代码图谱', icon: 'code' },
+  { id: 'graph-management', label: '图谱治理', icon: 'sliders' },
+  { id: 'backups', label: '备份与恢复', icon: 'archive' },
+  { id: 'debug', label: '检索调试', icon: 'settings' },
+  { id: 'readiness', label: '运行状态', icon: 'activity' },
+  { id: 'users', label: '用户管理', icon: 'users' },
+  { id: 'account', label: '账号设置', icon: 'user' },
 ]
 const navigationGroups = computed(() => [
   {label:'日常使用', ids:['chat','search','documents','graph','code-graph']},
@@ -139,41 +154,45 @@ const navigationGroups = computed(() => [
 </script>
 
 <template>
-  <div class="workspace">
-    <aside class="main-nav">
+  <div class="workspace" :class="{ 'is-collapsed': sidebarCollapsed, 'mobile-nav-open': mobileNavOpen }" :data-page="page">
+    <button v-if="mobileNavOpen" class="nav-backdrop" aria-label="关闭导航" @click="mobileNavOpen=false"></button>
+    <aside id="workspace-navigation" class="main-nav" aria-label="主导航">
       <div class="product">
-        <span class="product-mark">R</span>
-        <div><strong>RAG 工作台</strong><small>知识库</small></div>
+        <span class="product-mark"><UiIcon name="network" :size="23" /></span>
+        <div><strong>RAG <span>Workspace</span></strong><small>让知识彼此连接</small></div>
       </div>
-      <nav>
-        <template v-for="group in navigationGroups" :key="group.label"><div class="nav-group-label">{{group.label}}</div><button
+      <button class="workspace-shortcut" title="探索知识" @click="page='chat'"><UiIcon name="plus" :size="19" /><span>探索知识</span><UiIcon name="sparkles" :size="16" /></button>
+      <nav aria-label="功能导航">
+        <div v-for="group in navigationGroups" :key="group.label" class="nav-group"><div class="nav-group-label">{{group.label}}</div><button
           v-for="item in group.items"
           :key="item.id"
           :class="{ active: page === item.id }"
           :title="item.label"
           :aria-label="item.label"
+          :aria-current="page === item.id ? 'page' : undefined"
           @click="page = item.id"
-        ><span>{{ item.icon }}</span>{{ item.label }}</button></template>
+        ><UiIcon :name="item.icon" :size="19" /><span class="nav-label">{{ item.label }}</span><i v-if="page===item.id" class="nav-active-dot"></i></button></div>
       </nav>
+      <div class="workspace-caption"><UiIcon name="shield" :size="15" /><span>团队知识，共同生长</span></div>
       <div class="account">
         <div class="avatar">{{ (user?.display_name || user?.username || 'U').slice(0, 1) }}</div>
-        <div class="account-name"><strong>{{ user?.display_name || user?.username }}</strong><small>{{ user?.role }}</small></div>
-        <button class="logout" title="退出" @click="signOut">↗</button>
+        <div class="account-name"><strong>{{ user?.display_name || user?.username }}</strong><small>{{ roleLabel }}</small></div>
+        <button class="logout" title="退出" aria-label="退出登录" @click="signOut"><UiIcon name="logout" :size="17" /></button>
       </div>
     </aside>
 
     <main class="workspace-main">
       <header class="workspace-header">
-        <div>
+        <div class="workspace-heading"><button class="navigation-toggle" :title="navigationExpanded?'收起导航':'展开导航'" aria-label="切换导航" :aria-expanded="navigationExpanded" aria-controls="workspace-navigation" @click="toggleNavigation"><UiIcon name="menu" :size="20" /></button><div class="page-heading">
+          <div class="workspace-breadcrumb"><span>{{ selectedKnowledgeBase?.name || '团队空间' }}</span><UiIcon name="chevron-right" :size="13" /><small>工作台</small></div>
           <strong>{{ navigation.find((item) => item.id === page)?.label }}</strong>
-          <span v-if="selectedKnowledgeBase">{{ selectedKnowledgeBase.description || '集中管理企业知识与检索流程' }}</span>
-        </div>
+        </div></div>
         <div class="kb-tools"><label class="kb-select">
-          <span>当前知识库</span>
+          <UiIcon name="database" :size="16" /><span>当前知识库</span>
           <select v-model="selectedKnowledgeBaseId">
             <option v-for="kb in knowledgeBases" :key="kb.id" :value="kb.id">{{ kb.name }}</option>
           </select>
-        </label><button class="header-button" @click="showKnowledgeBaseManager=true">管理</button><button v-if="canEdit" class="header-button primary" @click="showOnboarding=true">快速开始</button></div>
+        </label><button class="header-button" @click="showKnowledgeBaseManager=true">管理</button><button v-if="canEdit" class="header-button primary" @click="showOnboarding=true"><UiIcon name="plus" :size="15" />快速开始</button></div>
       </header>
       <p v-if="error" class="workspace-error">{{ error }}</p>
       <section v-if="page==='account'" class="page-host"><AccountView /></section>
@@ -200,18 +219,20 @@ const navigationGroups = computed(() => [
 </template>
 
 <style scoped>
-.nav-group-label{padding:13px 14px 5px;color:#8e9bb1;font-size:10px;letter-spacing:1px}
-.workspace { display: flex; height: 100vh; background: #f5f7fb; overflow: hidden; }
-.main-nav { width: 204px; flex: 0 0 204px; background: #101827; color: #dbe4f0; padding: 18px 12px 12px; display: flex; flex-direction: column; }
-.product { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; }
-.product-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #4f6ef7; color: white; font-weight: 800; }
-.product strong, .product small, .account strong, .account small { display: block; }
-.product strong { font-size: 14px; color: white; }.product small { margin-top: 2px; font-size: 9px; letter-spacing: .08em; color: #738096; }
-nav { display: grid; gap: 5px; overflow-y:auto; min-height:0; } nav button { display: flex; align-items: center; gap: 11px; width: 100%; border: 0; border-radius: 9px; padding: 10px 12px; background: transparent; color: #9cabc0; cursor: pointer; text-align: left; }
-nav button:hover { background: #1a2638; color: white; } nav button.active { background: #263650; color: white; } nav button span { width: 18px; color: #8fa4ff; }
-.account { flex-shrink:0; margin-top: auto; display: flex; align-items: center; gap: 9px; padding: 12px 7px 3px; border-top: 1px solid #263247; }.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #334766; color: white; }.account-name { min-width: 0; flex: 1; }.account-name strong { overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: white; }.account-name small { color: #738096; font-size: 10px; margin-top: 2px; }.logout { border: 0; background: transparent; color: #8796aa; cursor: pointer; font-size: 16px; }
-.workspace-main { min-width: 0; flex: 1; display: flex; flex-direction: column; }.workspace-header { height: 66px; flex: 0 0 66px; padding: 10px 22px; display: flex; align-items: center; justify-content: space-between; background: white; border-bottom: 1px solid #e5eaf1; }.workspace-header strong, .workspace-header span { display: block; }.workspace-header strong { font-size: 17px; color: #172033; }.workspace-header div > span { margin-top: 3px; color: #8a96a8; font-size: 11px; }.kb-select { display: flex; align-items: center; gap: 9px; color: #788598; font-size: 11px; }.kb-select select { min-width: 170px; padding: 8px 30px 8px 10px; border: 1px solid #dbe2ec; border-radius: 8px; background: #fff; color: #263247; }
-.kb-tools{display:flex;align-items:center;gap:7px}.header-button{padding:8px 10px;border:1px solid #dbe2ec;border-radius:8px;color:#526177;background:#fff;cursor:pointer;font-size:11px}.header-button.primary{color:#fff;border-color:#4f6ef7;background:#4f6ef7}
-.page-host { min-height: 0; flex: 1; overflow: hidden; }.workspace-error { margin: 0; padding: 8px 20px; color: #b42318; background: #fff1f0; }.empty-workspace { display: grid; place-items: center; flex: 1; color: #8491a5; }
-@media (max-width: 760px) { .main-nav { width: 64px; flex-basis: 64px; }.product div, nav button:not(.active)::after, nav button { font-size: 0; }.product { padding-left: 2px; }.product-mark { flex: none; } nav button span { font-size: 16px; }.account-name { display: none; }.account{flex-direction:column}.logout{font-size:18px}.workspace-header div > span, .kb-select > span { display: none; }.kb-select select { min-width: 110px; }.header-button.primary{display:none} }
+.workspace { display:flex; height:100vh; height:100dvh; overflow:hidden; background:var(--ui-surface-muted); }
+.main-nav { width:236px; flex:0 0 236px; padding:24px 14px 12px; display:flex; flex-direction:column; gap:6px; background:var(--ui-surface); border-right:1px solid var(--ui-border); transition:width .2s, flex-basis .2s, transform .2s; }
+.product { display:flex; align-items:center; gap:11px; min-height:46px; padding:0 8px 20px; }
+.product-mark { display:grid; place-items:center; flex-shrink:0; width:37px; height:40px; color:var(--ui-accent-strong); background:linear-gradient(145deg,#e4f8ed,#f5fcf8); border:1px solid #cef0de; border-radius:12px; }
+.product strong,.product small { display:block; white-space:nowrap; }.product strong{font-size:16px;letter-spacing:-.5px;font-weight:750}.product strong span{font-weight:450}.product small{margin-top:5px;color:var(--ui-muted);font-size:10px;letter-spacing:1px}
+.workspace-shortcut{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;margin:2px 5px 10px;padding:10px 12px;border:1px solid #d1eddf;border-radius:11px;background:linear-gradient(120deg,#f1fbf6,#e8f8f0);color:var(--ui-accent-strong);font-size:12px;font-weight:650}.workspace-shortcut span{flex:1;text-align:left}.workspace-shortcut:hover{background:#dff5e9;border-color:#b1dfc6}
+nav{min-height:0;overflow-y:auto;flex:1;padding-right:3px;margin-right:-3px}.nav-group{display:grid;gap:3px;margin-bottom:9px}.nav-group-label{padding:12px 14px 7px;color:var(--ui-muted);font-size:10px;letter-spacing:1px}
+nav button{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:9px 13px;border:0;border-radius:9px;background:transparent;color:#687b71;text-align:left;font-size:12px;white-space:nowrap}.nav-label{overflow:hidden;text-overflow:ellipsis}nav button:hover{background:#f1f6f3;color:#243f31}nav button.active{background:var(--ui-accent-soft);color:var(--ui-accent-strong);font-weight:650}.nav-active-dot{width:5px;height:5px;flex:0 0 5px;margin-left:auto;border-radius:50%;background:currentColor}
+.workspace-caption{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 0 13px;color:#a0b0a6;font-size:10px;white-space:nowrap}.account{display:flex;align-items:center;gap:10px;flex-shrink:0;padding:14px 7px 4px;border-top:1px solid var(--ui-border)}.avatar{display:grid;place-items:center;width:33px;height:33px;flex-shrink:0;border-radius:11px;background:#e0f5e9;color:var(--ui-accent-strong);font-weight:700;font-size:13px}.account-name{flex:1;min-width:0}.account-name strong{display:block;overflow:hidden;text-overflow:ellipsis;color:#354e40;font-size:12px;white-space:nowrap}.account-name small{display:block;margin-top:3px;color:var(--ui-muted);font-size:10px}.logout{display:grid;place-items:center;flex-shrink:0;padding:5px;border:0;background:transparent;color:#8da195;border-radius:6px}.logout:hover{color:var(--ui-accent-strong);background:var(--ui-accent-soft)}
+.workspace-main{flex:1;min-width:0;display:flex;flex-direction:column}.workspace-header{display:flex;align-items:center;justify-content:space-between;gap:20px;height:84px;flex:0 0 84px;padding:15px 28px;background:#ffffffed;border-bottom:1px solid var(--ui-border)}.workspace-heading{display:flex;align-items:center;gap:16px;min-width:0}.navigation-toggle{display:grid;place-items:center;width:32px;height:34px;flex-shrink:0;border:0;border-radius:8px;background:transparent;color:#81948a}.navigation-toggle:hover{color:var(--ui-accent-strong);background:var(--ui-accent-soft)}.page-heading{min-width:0}.page-heading>strong{display:block;margin-top:5px;font-size:17px;line-height:1.4;font-weight:650;color:var(--ui-text)}.workspace-breadcrumb{display:flex;align-items:center;gap:6px;color:#94a59b;font-size:10px}.workspace-breadcrumb>span{max-width:220px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.workspace-breadcrumb small{font-size:10px;white-space:nowrap}
+.kb-tools{display:flex;align-items:center;gap:8px;min-width:0}.kb-select{display:flex;align-items:center;gap:9px;padding:0 9px 0 11px;border:1px solid var(--ui-border);border-radius:10px;background:#fafcfb;color:#81948a;font-size:11px}.kb-select>span{white-space:nowrap}.kb-select select{max-width:210px;min-width:128px;min-height:36px;padding:8px 0;border:0;background:transparent;color:#415c4d;outline-offset:0;font-size:12px}.header-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:8px 13px;border:1px solid var(--ui-border);border-radius:9px;background:white;color:#667d6f;cursor:pointer;font-size:11px;white-space:nowrap}.header-button:hover{background:var(--ui-surface-muted);border-color:#c8dece}.header-button.primary{color:white;background:var(--ui-accent);border-color:var(--ui-accent);box-shadow:0 3px 7px #07b57212}.header-button.primary:hover{background:var(--ui-accent-strong);border-color:var(--ui-accent-strong)}
+.page-host{flex:1;min-height:0;min-width:0;overflow:hidden}.workspace-error{margin:0;padding:10px 24px;color:#b42318;background:#fff1f0;font-size:12px}.empty-workspace{display:grid;place-items:center;flex:1;color:var(--ui-muted)}.nav-backdrop{display:none}
+@media(min-width:761px){.is-collapsed .main-nav{width:78px;flex-basis:78px;padding-left:11px;padding-right:11px}.is-collapsed .product{padding-left:7px}.is-collapsed .product>div,.is-collapsed .nav-label,.is-collapsed .nav-active-dot,.is-collapsed .workspace-caption,.is-collapsed .account-name,.is-collapsed .workspace-shortcut span,.is-collapsed .workspace-shortcut>.ui-icon:last-child{display:none}.is-collapsed .workspace-shortcut{justify-content:center;margin-left:3px;margin-right:3px;padding:10px}.is-collapsed nav button{justify-content:center;padding:11px}.is-collapsed .nav-group-label{height:14px;margin:5px 10px;border-top:1px solid #edf2ee;padding:0;font-size:0}.is-collapsed .account{flex-wrap:wrap;justify-content:center;padding-left:0;padding-right:0}.is-collapsed .logout{margin-top:3px}}
+@media(max-width:1080px){.workspace-header{padding:13px 20px;gap:12px}.kb-select>span{display:none}.kb-select select{min-width:120px;max-width:155px}}
+@media(max-width:760px){.main-nav{position:fixed;inset:0 auto 0 0;z-index:70;width:236px;transform:translateX(-100%);box-shadow:10px 0 35px #12352512}.mobile-nav-open .main-nav{transform:translateX(0)}.nav-backdrop{display:block;position:fixed;inset:0;z-index:69;border:0;background:#18382a55;backdrop-filter:blur(3px)}.workspace-header{height:73px;flex-basis:73px;padding:12px 14px;gap:10px}.workspace-heading{gap:7px}.page-heading>strong{font-size:15px}.workspace-breadcrumb>span{max-width:110px}.workspace-breadcrumb small,.workspace-breadcrumb>.ui-icon{display:none}.header-button.primary{display:none}.kb-select{padding:0 6px}.kb-select>.ui-icon{display:none}.kb-select select{min-width:90px;max-width:120px;font-size:11px}.header-button{padding:7px 9px;font-size:11px}.kb-tools{gap:5px}}
+@media(max-width:390px){.workspace-header{padding:10px;gap:5px}.kb-select select{min-width:80px;max-width:100px}.workspace-breadcrumb>span{max-width:82px}.workspace-heading{gap:3px}.navigation-toggle{width:28px}}
 </style>

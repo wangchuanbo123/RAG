@@ -26,6 +26,28 @@ logger = logging.getLogger(__name__)
 _runtime_lock = Lock()
 
 
+def _lexical_sources_available(knowledge_base_id: str) -> bool:
+    from app.services.staged_source_service import StagedSourceService
+    from app.repositories.code_graph_repository import CodeGraphRepository
+
+    with SessionLocal() as db:
+        sources = StagedSourceService(db, knowledge_base_id)
+        return (sources.has_sources(kind="text") or sources.has_sources(kind="code")
+                or CodeGraphRepository(db, knowledge_base_id).active_snapshot() is not None)
+
+
+class _UnavailableVectorStore:
+    """Keep lexical retrieval available without exposing provider error bodies."""
+
+    def __init__(self, code: str):
+        self.code = code
+
+    def similarity_search_with_relevance_scores(self, *args, **kwargs):
+        raise RuntimeError(self.code)
+
+    similarity_search_by_vector_with_relevance_scores = similarity_search_with_relevance_scores
+
+
 @dataclass(frozen=True)
 class RAGRuntime:
     llm: LLMProvider
@@ -47,7 +69,13 @@ def get_runtime(
     print("初始化 RAG 系统...")
 
     providers = get_provider_container()
-    embedding = providers.embedding.get_model()
+    try:
+        embedding = providers.embedding.get_model()
+    except Exception:
+        if not _lexical_sources_available(knowledge_base_id):
+            raise
+        embedding = None
+        logger.warning("Embedding initialization failed; using published file search")
 
     # Determine active collection
     with SessionLocal() as db:
@@ -55,27 +83,46 @@ def get_runtime(
         state = repo.get_index_state()
         active_collection = state.active_collection_name
         index_signature = repo.get_index_signature()
+        semantic_ready = repo.count_chunks() > 0
+        if not semantic_ready:
+            from sqlalchemy import select
+            from app.models.code_graph import CodeVectorIndexState, EntityVectorIndexState, RelationVectorIndexState
+            semantic_ready = any(db.scalar(select(model.id).where(
+                model.knowledge_base_id == knowledge_base_id, model.status == "ready",
+            ).limit(1)) is not None for model in (CodeVectorIndexState, EntityVectorIndexState, RelationVectorIndexState))
 
     # The adapter owns connection/path details; runtime only knows a logical index.
     try:
+        if embedding is None:
+            raise RuntimeError("embedding_unavailable")
         vector_db = providers.vector_store.open(
             embedding=embedding,
             index_ref=index_ref(active_collection, knowledge_base_id, embedding),
         )
-    except ValueError as exc:
-        if "Legacy vector identity is unverified" in str(exc) or "does not match" in str(exc):
+    except Exception as exc:
+        if _lexical_sources_available(knowledge_base_id):
+            vector_db = _UnavailableVectorStore("vector_index_unavailable")
+            logger.warning("Vector index unavailable; using published file search (%s)", type(exc).__name__)
+        elif isinstance(exc, ValueError) and ("Legacy vector identity is unverified" in str(exc) or "does not match" in str(exc)):
             from rag.errors import IndexCompatibilityError
             raise IndexCompatibilityError(
                 "当前索引与模型或解析配置不兼容。请由知识库编辑者在文档管理中执行“重建全库索引”，完成后重试。"
             ) from exc
-        from rag.errors import VectorStoreError
-        raise VectorStoreError("知识库向量索引不可用，请检查存储或执行全库重建后重试。", cause=exc) from exc
+        else:
+            from rag.errors import VectorStoreError
+            raise VectorStoreError("知识库向量索引不可用，请检查存储或执行全库重建后重试。", cause=exc) from exc
 
     # Text retrieval remains the baseline channel. Graph and code retrieval are
     # exposed separately so the workflow can route and explain each channel.
     retriever = create_hybrid_retriever(
         vector_db,
         knowledge_base_id=knowledge_base_id,
+    )
+    from rag.retrievers.staged_source_retriever import StagedSourceRetriever
+
+    retriever = StagedSourceRetriever(
+        knowledge_base_id, kind="text", primary=retriever,
+        llm=providers.router_llm or providers.llm,
     )
     graph_retriever = None
     from app.core.config import CODE_GRAPH_ENABLED, KNOWLEDGE_GRAPH_ENABLED
@@ -85,11 +132,15 @@ def get_runtime(
         graph_retriever = get_graph_retriever(knowledge_base_id)
         print("知识图谱检索已启用（独立路由通道）")
 
-    code_retriever = None
+    code_retriever = StagedSourceRetriever(
+        knowledge_base_id, kind="code", llm=providers.router_llm or providers.llm,
+    )
     if CODE_GRAPH_ENABLED:
         from rag.code_graph.retriever import get_code_graph_retriever
 
-        code_retriever = get_code_graph_retriever(knowledge_base_id)
+        code_retriever = get_code_graph_retriever(
+            knowledge_base_id, llm=providers.router_llm or providers.llm,
+        )
         if code_retriever is not None:
             print("代码图检索已启用（独立路由通道）")
 
@@ -103,7 +154,7 @@ def get_runtime(
         router_llm=providers.router_llm,
         graph_retriever=graph_retriever,
         code_retriever=code_retriever,
-        embedding_model=embedding,
+        embedding_model=embedding if semantic_ready else None,
     )
 
     # Build BM25 index from knowledge_chunks if available

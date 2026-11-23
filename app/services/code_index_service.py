@@ -37,6 +37,58 @@ _EXCLUDED_PARTS = {
     ".venv", "venv", "__pycache__", ".idea", ".vscode", "target",
 }
 
+_PREVIEW_MAX_FILES = 2048
+_PREVIEW_MAX_BYTES = 64 * 1024 * 1024
+
+
+def publish_code_source_preview(
+    db, knowledge_base_id: str, root: str | Path, data_source_id: str, *,
+    revision: str = "working-tree", object_store=None, known_sources: dict[str, bytes] | None = None,
+) -> dict:
+    """Expose verified text files before AST parsing or model-dependent jobs.
+
+    Only the worker's authorized root is enumerated. Symlinks, dependency trees,
+    credentials and binary files are never copied into the searchable manifest.
+    """
+    from app.services.staged_source_service import StagedSourceService, safe_code_preview_path
+
+    root_path = Path(root).resolve()
+    if not root_path.is_dir():
+        raise ValueError("代码源目录不可用")
+    known_sources = known_sources or {}
+    files: dict[str, bytes] = {}
+    used_bytes = 0
+    truncated = False
+    max_file_bytes = min(max(CODE_MAX_FILE_SIZE_MB, 1), 2) * 1024 * 1024
+    for path in sorted(root_path.rglob("*")):
+        relative = path.relative_to(root_path)
+        if not safe_code_preview_path(relative.as_posix()):
+            continue
+        if (not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root_path)
+                or any(parent.is_symlink() for parent in path.parents if parent != root_path and parent.is_relative_to(root_path))):
+            continue
+        if path.stat().st_size > max_file_bytes:
+            continue
+        logical = relative.as_posix()
+        data = known_sources.get(logical)
+        if data is None:
+            with path.open("rb") as stream:
+                data = stream.read(max_file_bytes + 1)
+        if len(data) > max_file_bytes or b"\x00" in data:
+            continue
+        try:
+            data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            continue
+        if len(files) >= _PREVIEW_MAX_FILES or used_bytes + len(data) > _PREVIEW_MAX_BYTES:
+            truncated = True
+            break
+        files[logical] = data
+        used_bytes += len(data)
+    return StagedSourceService(db, knowledge_base_id, object_store=object_store).publish_code(
+        data_source_id, files, revision=revision, truncated=truncated,
+    )
+
 
 @dataclass(frozen=True)
 class _PendingRelation:
@@ -117,6 +169,11 @@ class CodeIndexService:
             digest = hashlib.sha256(data).hexdigest()
             manifest.append((relative, digest))
             source_by_path[relative] = data
+        if data_source_id:
+            publish_code_source_preview(
+                self.db, self.knowledge_base_id, root_path, data_source_id,
+                revision=revision, object_store=self.object_store, known_sources=source_by_path,
+            )
         doc_stats: dict = {}
         from app.core import config as _config
 
